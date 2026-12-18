@@ -95,7 +95,7 @@ runcmd:
     rm -rf /var/lib/apt/lists/* /var/tmp/* /tmp/*
 EOF
 
-cloud-localds --disk-format=vfat "$seed_disk" "$user_data" "$meta_data"
+cloud-localds --disk-format=raw --filesystem=vfat "$seed_disk" "$user_data" "$meta_data"
 
 firmware_code=/usr/share/OVMF/OVMF_CODE.fd
 firmware_vars_template=/usr/share/OVMF/OVMF_VARS.fd
