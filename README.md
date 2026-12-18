@@ -45,6 +45,17 @@ chmod +x install.sh
 ```
 
 
+## Portable Windows build (experimental)
+
+This option runs a lightweight Ubuntu 24.04 XFCE desktop in QEMU and does not require Docker or Codespaces on the Windows computer. It is a separate lightweight build, so it does not include every optional TrevVM app or customization. The VM disk is sparse and capped at 16 GiB; its actual storage use grows as the guest writes data. The download is several gigabytes, and software emulation is slower and is not suitable for gaming or 3D workloads.
+
+1. Open **Actions** and run **Build Portable TrevVM for Windows**. Wait for both jobs to finish.
+2. Download the `TrevVM-Windows-Portable` artifact and extract it to a writable folder.
+3. Run `Start-TrevVM.cmd`. Open `http://localhost:3000` in a browser, or use VS Code's **Simple Browser**.
+4. To shut down cleanly, run `Stop-TrevVM.cmd`. Keep the extracted folder; `trevvm.qcow2` stores the VM's changes.
+
+The package includes QEMU, so no separate installation or administrator access is intended. It requires a 64-bit x86 Windows computer with about 4 GiB of free RAM. TrevVM is accessible only from the same computer. The VM has a 16 GiB maximum virtual disk; host storage can approach that amount plus small VM/QEMU overhead. Windows or organization security policies may still block running downloaded software. If blocked, use an approved installation method rather than bypassing those policies.
+
 ## Alternative Installation ⚙️
 
 #### Click <a href="https://github.com/codespaces/">this</a> and click the blank template, then run the cmd above. 

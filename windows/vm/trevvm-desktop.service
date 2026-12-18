@@ -1,0 +1,16 @@
+[Unit]
+Description=TrevVM XFCE desktop
+After=trevvm-xvfb.service
+Requires=trevvm-xvfb.service
+
+[Service]
+Type=simple
+User=trevvm
+Environment=HOME=/home/trevvm
+Environment=DISPLAY=:0
+ExecStart=/usr/bin/dbus-run-session -- /usr/bin/startxfce4
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

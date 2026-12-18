@@ -1,0 +1,158 @@
+name: Build Portable TrevVM for Windows
+
+on:
+  push:
+    branches:
+      - copilot/portable-windows-build
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-vm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install VM image tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libguestfs-tools qemu-utils qemu-system-x86 ovmf
+
+      - name: Build sparse Ubuntu desktop image
+        run: bash windows/build-vm-image.sh dist/windows
+
+      - name: Smoke test the guest desktop
+        run: |
+          set -euo pipefail
+          code=/usr/share/OVMF/OVMF_CODE.fd
+          vars_template=/usr/share/OVMF/OVMF_VARS.fd
+          if [[ ! -f "$code" || ! -f "$vars_template" ]]; then
+            echo "OVMF firmware files were not installed." >&2
+            exit 1
+          fi
+
+          smoke_dir="$(mktemp -d)"
+          cp dist/windows/trevvm.qcow2 "$smoke_dir/trevvm.qcow2"
+          cp "$vars_template" "$smoke_dir/OVMF_VARS.fd"
+          qemu-system-x86_64 \
+            -machine q35,accel=tcg \
+            -m 4096 \
+            -smp 2 \
+            -drive if=pflash,format=raw,unit=0,file="$code",readonly=on \
+            -drive if=pflash,format=raw,unit=1,file="$smoke_dir/OVMF_VARS.fd" \
+            -drive file="$smoke_dir/trevvm.qcow2",if=virtio,format=qcow2 \
+            -netdev user,id=net0,hostfwd=tcp:127.0.0.1:3000-:6080 \
+            -device virtio-net-pci,netdev=net0 \
+            -display none \
+            -serial "file:$smoke_dir/serial.log" \
+            -monitor none \
+            -no-reboot >"$smoke_dir/qemu.log" 2>&1 &
+          vm_pid=$!
+          trap 'kill "$vm_pid" 2>/dev/null || true; wait "$vm_pid" 2>/dev/null || true' EXIT
+
+          for attempt in $(seq 1 300); do
+            if curl --fail --silent --show-error http://127.0.0.1:3000/vnc.html --output /dev/null 2>/dev/null; then
+              echo "Guest desktop is serving noVNC."
+              exit 0
+            fi
+            if ! kill -0 "$vm_pid" 2>/dev/null; then
+              cat "$smoke_dir/qemu.log" "$smoke_dir/serial.log" 2>/dev/null || true
+              echo "QEMU exited before the desktop became available." >&2
+              exit 1
+            fi
+            sleep 2
+          done
+
+          cat "$smoke_dir/qemu.log" "$smoke_dir/serial.log" 2>/dev/null || true
+          echo "Guest desktop did not become available within ten minutes." >&2
+          exit 1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trevvm-vm-disk
+          path: dist/windows/trevvm.qcow2
+          if-no-files-found: error
+          retention-days: 1
+
+  package-windows:
+    needs: build-vm
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: trevvm-vm-disk
+          path: package
+
+      - name: Download and verify QEMU for Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Join-Path $env:RUNNER_TEMP 'qemu-setup.exe'
+          $url = 'https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20261213.exe'
+          $expected = 'ab1bfb3038718415ca20fe1243ed5af6cd5aabd9a20884af003a2398361ce57a238e05377b80a1b0e077886bb26d8dbd162f40b9bd582b0c3b0f2b8cbca73bee'
+          Invoke-WebRequest -Uri $url -OutFile $installer
+          $actual = (Get-FileHash -LiteralPath $installer -Algorithm SHA512).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) {
+            throw 'The QEMU installer checksum did not match.'
+          }
+          $install = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
+          if ($install.ExitCode -ne 0) {
+            throw "QEMU installer failed with exit code $($install.ExitCode)."
+          }
+          $qemu = Get-ChildItem -Path $env:ProgramFiles -Filter 'qemu-system-x86_64.exe' -Recurse -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+          if (-not $qemu) {
+            throw 'Could not locate qemu-system-x86_64.exe after installation.'
+          }
+          $firmware = Join-Path $qemu.Directory.FullName 'share/qemu'
+          foreach ($file in @('edk2-x86_64-code.fd', 'edk2-x86_64-vars.fd')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $firmware $file))) {
+              throw "QEMU firmware file is missing: $file"
+            }
+          }
+          & $qemu.FullName --version
+          if ($LASTEXITCODE -ne 0) {
+            throw 'The packaged QEMU executable did not start.'
+          }
+          Copy-Item -Path $qemu.Directory.FullName -Destination package/qemu -Recurse
+
+      - name: Add launcher and notices
+        shell: pwsh
+        run: |
+          foreach ($script in @('windows/Start-TrevVM.ps1', 'windows/Stop-TrevVM.ps1')) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path $script).Path,
+              [ref]$tokens,
+              [ref]$errors
+            ) | Out-Null
+            if ($errors.Count -gt 0) {
+              throw ($errors | Out-String)
+            }
+          }
+          Copy-Item windows/Start-TrevVM.cmd package/Start-TrevVM.cmd
+          Copy-Item windows/Start-TrevVM.ps1 package/Start-TrevVM.ps1
+          Copy-Item windows/Stop-TrevVM.cmd package/Stop-TrevVM.cmd
+          Copy-Item windows/Stop-TrevVM.ps1 package/Stop-TrevVM.ps1
+          @'
+          QEMU for Windows
+          Version: 12.0.0-rc4 (Windows build dated 2026-12-13)
+          License: GNU GPL and other licenses; see the bundled QEMU documentation.
+          Build/source information: https://qemu.weilnetz.de/w64/
+          QEMU source: https://github.com/stweil/qemu/tree/ar7
+          The Ubuntu guest image is based on the Ubuntu 24.04 LTS cloud image.
+          '@ | Set-Content package/THIRD-PARTY-NOTICES.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TrevVM-Windows-Portable
+          path: package/
+          if-no-files-found: error
+          retention-days: 7

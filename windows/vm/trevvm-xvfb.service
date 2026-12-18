@@ -1,0 +1,11 @@
+[Unit]
+Description=TrevVM virtual X display
+After=systemd-user-sessions.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/Xvfb :0 -screen 0 1280x800x24 -nolisten tcp -ac
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
