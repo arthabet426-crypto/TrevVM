@@ -17,7 +17,7 @@ vm_pid=
 mkdir -p "$output_dir" "$work_dir"
 rm -f "$seed_disk" "$staged_image" "$qmp_socket" "$serial_log" "$qemu_log"
 
-for tool in cloud-localds qemu-img qemu-system-x86_64 curl sha256sum python3; do
+for tool in cloud-localds mcopy qemu-img qemu-system-x86_64 curl sha256sum python3; do
     if ! command -v "$tool" >/dev/null 2>&1; then
         echo "Install cloud-image-utils and qemu-system-x86 before building the VM image." >&2
         exit 1
