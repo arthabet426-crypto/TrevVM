@@ -1,11 +1,15 @@
+param(
+    [switch]$NoBrowser
+)
+
 $ErrorActionPreference = 'Stop'
 
 $root = $PSScriptRoot
 $qemu = Join-Path $root 'qemu\qemu-system-x86_64.exe'
 $disk = Join-Path $root 'trevvm.qcow2'
-$qemuData = Join-Path $root 'qemu\share\qemu'
-$firmwareCode = Join-Path $qemuData 'edk2-x86_64-code.fd'
-$firmwareVarsTemplate = Join-Path $qemuData 'edk2-x86_64-vars.fd'
+$firmwareDirectory = Join-Path $root 'firmware'
+$firmwareCode = Join-Path $firmwareDirectory 'OVMF_CODE_4M.fd'
+$firmwareVarsTemplate = Join-Path $firmwareDirectory 'OVMF_VARS_4M.fd'
 $stateDirectory = Join-Path $env:LOCALAPPDATA 'TrevVM'
 $vars = Join-Path $stateDirectory 'OVMF_VARS.fd'
 $serialLog = Join-Path $stateDirectory 'qemu-serial.log'
@@ -97,6 +101,8 @@ if (-not $ready) {
     throw "TrevVM did not become ready. It may still be booting; check $serialLog before stopping it.$detail"
 }
 
-Start-Process 'http://127.0.0.1:3000/vnc.html?autoconnect=true&resize=remote'
+if (-not $NoBrowser) {
+    Start-Process 'http://127.0.0.1:3000/vnc.html?autoconnect=true&resize=remote'
+}
 Write-Host 'TrevVM is open at http://127.0.0.1:3000'
 Write-Host 'Keep this folder in place; the VM disk stores your changes.'

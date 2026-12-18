@@ -27,7 +27,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: trevvm-vm-disk
-          path: dist/windows/trevvm.qcow2
+          path: dist/windows/
           if-no-files-found: error
           retention-days: 1
 
@@ -64,15 +64,14 @@ jobs:
           if (-not $qemu) {
             throw 'Could not locate qemu-system-x86_64.exe after installation.'
           }
-          $firmware = Join-Path $qemu.Directory.FullName 'share/qemu'
-          foreach ($file in @('edk2-x86_64-code.fd', 'edk2-x86_64-vars.fd')) {
-            if (-not (Test-Path -LiteralPath (Join-Path $firmware $file))) {
-              throw "QEMU firmware file is missing: $file"
-            }
-          }
           & $qemu.FullName --version
           if ($LASTEXITCODE -ne 0) {
             throw 'The packaged QEMU executable did not start.'
+          }
+          foreach ($file in @('OVMF_CODE_4M.fd', 'OVMF_VARS_4M.fd', 'OVMF-COPYRIGHT.txt')) {
+            if (-not (Test-Path -LiteralPath (Join-Path 'package/firmware' $file))) {
+              throw "OVMF firmware file is missing: $file"
+            }
           }
           Copy-Item -Path $qemu.Directory.FullName -Destination package/qemu -Recurse
 
@@ -102,7 +101,25 @@ jobs:
           Build/source information: https://qemu.weilnetz.de/w64/
           QEMU source: https://github.com/stweil/qemu/tree/ar7
           The Ubuntu guest image is based on the Ubuntu 24.04 LTS cloud image.
+          OVMF firmware copyright and license: firmware/OVMF-COPYRIGHT.txt
           '@ | Set-Content package/THIRD-PARTY-NOTICES.txt
+
+      - name: Smoke-test Windows QEMU launcher
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $testDirectory = Join-Path $env:RUNNER_TEMP 'trevvm-windows-smoke'
+          New-Item -ItemType Directory -Path $testDirectory | Out-Null
+          Copy-Item -Path 'package/*' -Destination $testDirectory -Recurse
+          try {
+            & (Join-Path $testDirectory 'Start-TrevVM.ps1') -NoBrowser
+            $response = Invoke-WebRequest -Uri 'http://127.0.0.1:3000/vnc.html' -TimeoutSec 15
+            if ($response.StatusCode -ne 200) {
+              throw "Unexpected noVNC response: $($response.StatusCode)"
+            }
+          } finally {
+            & (Join-Path $testDirectory 'Stop-TrevVM.ps1')
+          }
 
       - uses: actions/upload-artifact@v4
         with:
