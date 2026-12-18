@@ -19,56 +19,10 @@ jobs:
       - name: Install VM image tools
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y libguestfs-tools qemu-utils qemu-system-x86 ovmf
+          sudo apt-get install --no-install-recommends -y cloud-image-utils qemu-utils qemu-system-x86 ovmf
 
-      - name: Build sparse Ubuntu desktop image
+      - name: Provision and smoke test sparse Ubuntu desktop image
         run: bash windows/build-vm-image.sh dist/windows
-
-      - name: Smoke test the guest desktop
-        run: |
-          set -euo pipefail
-          code=/usr/share/OVMF/OVMF_CODE.fd
-          vars_template=/usr/share/OVMF/OVMF_VARS.fd
-          if [[ ! -f "$code" || ! -f "$vars_template" ]]; then
-            echo "OVMF firmware files were not installed." >&2
-            exit 1
-          fi
-
-          smoke_dir="$(mktemp -d)"
-          cp dist/windows/trevvm.qcow2 "$smoke_dir/trevvm.qcow2"
-          cp "$vars_template" "$smoke_dir/OVMF_VARS.fd"
-          qemu-system-x86_64 \
-            -machine q35,accel=tcg \
-            -m 4096 \
-            -smp 2 \
-            -drive if=pflash,format=raw,unit=0,file="$code",readonly=on \
-            -drive if=pflash,format=raw,unit=1,file="$smoke_dir/OVMF_VARS.fd" \
-            -drive file="$smoke_dir/trevvm.qcow2",if=virtio,format=qcow2 \
-            -netdev user,id=net0,hostfwd=tcp:127.0.0.1:3000-:6080 \
-            -device virtio-net-pci,netdev=net0 \
-            -display none \
-            -serial "file:$smoke_dir/serial.log" \
-            -monitor none \
-            -no-reboot >"$smoke_dir/qemu.log" 2>&1 &
-          vm_pid=$!
-          trap 'kill "$vm_pid" 2>/dev/null || true; wait "$vm_pid" 2>/dev/null || true' EXIT
-
-          for attempt in $(seq 1 300); do
-            if curl --fail --silent --show-error http://127.0.0.1:3000/vnc.html --output /dev/null 2>/dev/null; then
-              echo "Guest desktop is serving noVNC."
-              exit 0
-            fi
-            if ! kill -0 "$vm_pid" 2>/dev/null; then
-              cat "$smoke_dir/qemu.log" "$smoke_dir/serial.log" 2>/dev/null || true
-              echo "QEMU exited before the desktop became available." >&2
-              exit 1
-            fi
-            sleep 2
-          done
-
-          cat "$smoke_dir/qemu.log" "$smoke_dir/serial.log" 2>/dev/null || true
-          echo "Guest desktop did not become available within ten minutes." >&2
-          exit 1
 
       - uses: actions/upload-artifact@v4
         with:
