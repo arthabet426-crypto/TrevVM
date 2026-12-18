@@ -73,7 +73,12 @@ $lastConnectionError = $null
 while ((Get-Date) -lt $deadline) {
     if (-not (Get-Process -Id $process.Id -ErrorAction SilentlyContinue)) {
         Remove-Item -LiteralPath $processFile -Force -ErrorAction SilentlyContinue
-        throw "QEMU exited during startup. Check $serialLog for details."
+        $serialOutput = if (Test-Path -LiteralPath $serialLog) {
+            (Get-Content -LiteralPath $serialLog -Raw).Trim()
+        } else {
+            'No serial output was captured.'
+        }
+        throw "QEMU exited during startup. Check $serialLog for details. Serial output: $serialOutput"
     }
 
     $client = [System.Net.Sockets.TcpClient]::new()
