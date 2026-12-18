@@ -97,8 +97,8 @@ EOF
 
 cloud-localds --disk-format=raw --filesystem=vfat "$seed_disk" "$user_data" "$meta_data"
 
-firmware_code=/usr/share/OVMF/OVMF_CODE.fd
-firmware_vars_template=/usr/share/OVMF/OVMF_VARS.fd
+firmware_code=/usr/share/OVMF/OVMF_CODE_4M.fd
+firmware_vars_template=/usr/share/OVMF/OVMF_VARS_4M.fd
 if [[ ! -f "$firmware_code" || ! -f "$firmware_vars_template" ]]; then
     echo "OVMF firmware files were not installed." >&2
     exit 1
